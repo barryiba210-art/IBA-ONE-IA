@@ -32,12 +32,16 @@ a.btn[hidden]{display:none}
 .col{display:grid;justify-items:end}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:flex-end;justify-content:center;padding:16px;z-index:5;overflow-y:auto}
 .sheet[hidden]{display:none}
-.sheet form{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
+#psheet{align-items:flex-start}
+.sheet form,.panel{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
+.panel{max-width:640px;display:block}
+.panel h3{margin:18px 0 0;font-size:1.1rem}
 label{display:grid;gap:4px;font-size:.9rem;color:var(--muted)}
 input{width:100%;background:#000;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font:400 16px Outfit,system-ui,sans-serif}
 h2{margin:0;font-size:1.25rem}
 .err{color:var(--bad);margin:0}
 .done{color:var(--ok)}
+.sub{color:var(--muted);font-size:.9rem}
 </style>
 </head>
 <body>
@@ -48,6 +52,7 @@ h2{margin:0;font-size:1.25rem}
   <p id="msg">Chargement des produits…</p>
   <button class="btn ghost" id="sell" type="button">Devenir vendeur</button>
   <ul id="list"></ul>
+  <button class="btn ghost" id="adminBtn" type="button" style="margin-top:24px">Espace administrateur</button>
 </div>
 
 <div class="sheet" id="sheet" hidden>
@@ -79,15 +84,40 @@ h2{margin:0;font-size:1.25rem}
   </form>
 </div>
 
+<div class="sheet" id="asheet" hidden>
+  <form id="aform">
+    <h2>Espace administrateur</h2>
+    <label>E-mail<input id="aemail" type="email" autocomplete="username" required></label>
+    <label>Mot de passe<input id="apass" type="password" autocomplete="current-password" required></label>
+    <p id="aerr" class="err" role="alert"></p>
+    <button class="btn" id="alogin" type="submit">Se connecter</button>
+    <button class="btn ghost" id="aclose" type="button">Fermer</button>
+  </form>
+</div>
+
+<div class="sheet" id="psheet" hidden>
+  <div class="panel">
+    <h2>Administration</h2>
+    <p id="amsg" class="err" role="alert"></p>
+    <h3>Commandes</h3>
+    <ul id="olist"></ul>
+    <h3>Produits</h3>
+    <ul id="plist"></ul>
+    <button class="btn ghost" id="alogout" type="button" style="margin-top:12px">Se déconnecter</button>
+  </div>
+</div>
+
 <script>
-var API='https://fmkcfjbxocapmfsahnfr.supabase.co/rest/v1/';
+var BASE='https://fmkcfjbxocapmfsahnfr.supabase.co/';
+var API=BASE+'rest/v1/';
 var KEY='sb_publishable_3zO_ge0ExElliJkqrhYggQ_r_jb5cWt';
 var SELLER='2250505654179';
 var H={apikey:KEY,'Content-Type':'application/json'};
-var cur=null,products=[];
+var cur=null,products=[],token=null;
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
+function AH(){return {apikey:KEY,'Content-Type':'application/json',Authorization:'Bearer '+token}}
 
 function load(){
   fetch(API+'products?select=id,name,price,description,seller_whatsapp&approved=eq.true&order=created_at.desc',{headers:H})
@@ -97,7 +127,7 @@ function load(){
       if(!rows.length){$('msg').textContent='Aucun produit pour le moment. Revenez bientôt.';$('list').innerHTML='';return}
       $('msg').textContent='Choisissez un produit et envoyez votre commande.';
       $('list').innerHTML=rows.map(function(p,i){
-        return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="muted" style="color:var(--muted);font-size:.9rem">'+esc(p.description)+'</div>':'')+'</div><div class="col"><span class="price">'+money(p.price)+'</span><button class="btn small" data-i="'+i+'">Commander</button></div></li>';
+        return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="sub">'+esc(p.description)+'</div>':'')+'</div><div class="col"><span class="price">'+money(p.price)+'</span><button class="btn small" data-i="'+i+'">Commander</button></div></li>';
       }).join('');
     })
     .catch(function(){$('msg').textContent='Impossible de charger les produits. Vérifiez votre connexion et réessayez.'});
@@ -170,7 +200,67 @@ $('vform').addEventListener('submit',function(e){
     $('vsend').disabled=false;$('vsend').textContent='Envoyer pour validation';
   });
 });
+
+/* ---------- Administration ---------- */
+$('adminBtn').addEventListener('click',function(){
+  $('aerr').textContent='';$('apass').value='';
+  if(token){$('psheet').hidden=false;loadAdmin();return}
+  $('asheet').hidden=false;
+});
+$('aclose').addEventListener('click',function(){$('asheet').hidden=true});
+
+$('aform').addEventListener('submit',function(e){
+  e.preventDefault();
+  $('alogin').disabled=true;$('alogin').textContent='Connexion…';
+  fetch(BASE+'auth/v1/token?grant_type=password',{method:'POST',headers:H,
+    body:JSON.stringify({email:$('aemail').value.trim(),password:$('apass').value})})
+  .then(function(r){if(!r.ok)throw new Error('auth');return r.json()})
+  .then(function(d){
+    token=d.access_token;$('apass').value='';
+    $('asheet').hidden=true;$('psheet').hidden=false;loadAdmin();
+  })
+  .catch(function(){$('aerr').textContent='E-mail ou mot de passe incorrect.'})
+  .then(function(){$('alogin').disabled=false;$('alogin').textContent='Se connecter'});
+});
+
+function loadAdmin(){
+  $('amsg').textContent='';
+  $('olist').innerHTML='<li><p>Chargement…</p></li>';
+  $('plist').innerHTML='';
+  Promise.all([
+    fetch(API+'customer_orders?select=*',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('o');return r.json()}),
+    fetch(API+'products?select=id,name,price,approved,seller_whatsapp',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('p');return r.json()})
+  ]).then(function(res){
+    var orders=res[0],prods=res[1],byId={};
+    prods.forEach(function(p){byId[p.id]=p});
+    orders.sort(function(a,b){return String(b.created_at||'').localeCompare(String(a.created_at||''))});
+    $('olist').innerHTML=orders.length?orders.map(function(o){
+      var p=byId[o.product_id]||{name:'Produit supprimé',price:0};
+      var done=o.status==='traitée';
+      return '<li class="card"><div><b>'+esc(p.name)+' × '+esc(o.quantity)+'</b><div class="sub">'+esc(o.customer_name)+' · '+esc(o.customer_phone)+'<br>'+money(p.price*o.quantity)+' · '+esc(o.status||'')+'</div></div>'+(done?'':'<button class="btn small" data-o="'+esc(o.id)+'">Traitée</button>')+'</li>';
+    }).join(''):'<li><p>Aucune commande.</p></li>';
+    $('plist').innerHTML=prods.length?prods.map(function(p){
+      return '<li class="card"><div><b>'+esc(p.name)+'</b><div class="sub">'+money(p.price)+' · '+(p.approved?'Visible':'Caché')+'<br>WhatsApp : '+esc(p.seller_whatsapp||'-')+'</div></div><button class="btn small" data-p="'+esc(p.id)+'" data-v="'+(p.approved?'true':'false')+'">'+(p.approved?'Cacher':'Montrer')+'</button></li>';
+    }).join(''):'<li><p>Aucun produit.</p></li>';
+  }).catch(function(){
+    $('olist').innerHTML='';
+    $('amsg').textContent='Impossible de charger. Déconnectez-vous puis reconnectez-vous.';
+  });
+}
+
+$('psheet').addEventListener('click',function(e){
+  var o=e.target.closest('[data-o]'),p=e.target.closest('[data-p]'),url,body;
+  if(o){url='customer_orders?id=eq.'+encodeURIComponent(o.dataset.o);body={status:'traitée'}}
+  else if(p){url='products?id=eq.'+encodeURIComponent(p.dataset.p);body={approved:p.dataset.v!=='true'}}
+  else return;
+  fetch(API+url,{method:'PATCH',headers:Object.assign({Prefer:'return=minimal'},AH()),body:JSON.stringify(body)})
+  .then(function(r){if(!r.ok)throw new Error('x');loadAdmin();load()})
+  .catch(function(){$('amsg').textContent='La modification a échoué. Réessayez.'});
+});
+$('alogout').addEventListener('click',function(){
+  token=null;$('psheet').hidden=true;$('olist').innerHTML='';$('plist').innerHTML='';
+});
 load();
 </script>
 </body>
-</html>
+  </html>
