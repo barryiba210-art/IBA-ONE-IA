@@ -42,6 +42,7 @@ h2{margin:0;font-size:1.25rem}
 .err{color:var(--bad);margin:0}
 .done{color:var(--ok)}
 .sub{color:var(--muted);font-size:.9rem}
+.low{color:#ffb84d;font-size:.9rem}
 </style>
 </head>
 <body>
@@ -75,6 +76,7 @@ h2{margin:0;font-size:1.25rem}
     <p style="margin:0">Votre produit sera visible après validation.</p>
     <label>Nom du produit<input id="vname" maxlength="80" required></label>
     <label>Prix (FCFA)<input id="vprice" type="number" inputmode="numeric" min="1" step="1" required></label>
+    <label>Quantité en stock<input id="vstock" type="number" inputmode="numeric" min="1" max="10000" step="1" value="10" required></label>
     <label>Description (facultatif)<input id="vdesc" maxlength="200"></label>
     <label>Votre numéro WhatsApp avec indicatif (ex : 225XXXXXXXXXX)<input id="vnum" type="tel" inputmode="tel" maxlength="20" required></label>
     <p id="vferr" class="err" role="alert"></p>
@@ -120,14 +122,16 @@ function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
 function AH(){return {apikey:KEY,'Content-Type':'application/json',Authorization:'Bearer '+token}}
 
 function load(){
-  fetch(API+'products?select=id,name,price,description,seller_whatsapp&approved=eq.true&order=created_at.desc',{headers:H})
+  fetch(API+'products?select=id,name,price,description,seller_whatsapp,stock&approved=eq.true&order=created_at.desc',{headers:H})
     .then(function(r){if(!r.ok)throw new Error('http');return r.json()})
     .then(function(rows){
       products=rows;
       if(!rows.length){$('msg').textContent='Aucun produit pour le moment. Revenez bientôt.';$('list').innerHTML='';return}
       $('msg').textContent='Choisissez un produit et envoyez votre commande.';
       $('list').innerHTML=rows.map(function(p,i){
-        return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="sub">'+esc(p.description)+'</div>':'')+'</div><div class="col"><span class="price">'+money(p.price)+'</span><button class="btn small" data-i="'+i+'">Commander</button></div></li>';
+        var out=p.stock<=0;
+        var note=out?'<div class="low">Épuisé</div>':(p.stock<=5?'<div class="low">Plus que '+esc(p.stock)+' en stock</div>':'');
+        return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="sub">'+esc(p.description)+'</div>':'')+note+'</div><div class="col"><span class="price">'+money(p.price)+'</span>'+(out?'<button class="btn small" disabled>Épuisé</button>':'<button class="btn small" data-i="'+i+'">Commander</button>')+'</div></li>';
       }).join('');
     })
     .catch(function(){$('msg').textContent='Impossible de charger les produits. Vérifiez votre connexion et réessayez.'});
@@ -138,6 +142,7 @@ $('list').addEventListener('click',function(e){
   var b=e.target.closest('[data-i]');if(!b)return;
   cur=products[Number(b.dataset.i)];
   $('ptitle').textContent=cur.name;$('ferr').textContent='';$('ferr').className='err';
+  $('cqty').max=Math.min(100,cur.stock);
   $('cqty').value=1;$('send').disabled=false;$('send').textContent='Envoyer la commande';
   $('wa').hidden=true;
   total();$('sheet').hidden=false;
@@ -152,21 +157,24 @@ $('form').addEventListener('submit',function(e){
   if(!name||name.length>80){err.textContent='Écrivez votre nom.';return}
   if(phone.length<6||phone.length>30){err.textContent='Écrivez un numéro de téléphone valide.';return}
   if(!(qty>=1&&qty<=100)){err.textContent='La quantité doit être entre 1 et 100.';return}
+  if(qty>cur.stock){err.textContent='Stock disponible : '+cur.stock+'.';return}
   $('send').disabled=true;$('send').textContent='Envoi en cours…';
   fetch(API+'customer_orders',{method:'POST',headers:Object.assign({Prefer:'return=minimal'},H),
     body:JSON.stringify({product_id:cur.id,customer_name:name,customer_phone:phone,quantity:qty,status:'en attente'})})
   .then(function(r){
-    if(!r.ok)throw new Error('http');
+    if(!r.ok)return r.text().then(function(t){throw new Error(t.indexOf('Stock insuffisant')>-1?'stock':'http')});
     var text='Nouvelle commande IBA ONE AI\nProduit : '+cur.name+'\nQuantité : '+qty+'\nTotal : '+money(cur.price*qty)+'\nNom : '+name+'\nTéléphone : '+phone;
     var num=String(cur.seller_whatsapp||SELLER).replace(/\D/g,'');
     $('wa').href='https://wa.me/'+num+'?text='+encodeURIComponent(text);
     $('wa').hidden=false;
     err.className='done';err.textContent='Commande enregistrée. Touchez le bouton vert pour l’envoyer au vendeur sur WhatsApp.';
     $('send').textContent='Commande envoyée';
+    load();
   })
-  .catch(function(){
-    err.textContent='La commande n’a pas pu être envoyée. Réessayez dans un instant.';
+  .catch(function(ex){
+    err.textContent=ex.message==='stock'?'Stock insuffisant. Fermez et réessayez avec une quantité plus petite.':'La commande n’a pas pu être envoyée. Réessayez dans un instant.';
     $('send').disabled=false;$('send').textContent='Envoyer la commande';
+    if(ex.message==='stock')load();
   });
 });
 
@@ -179,17 +187,18 @@ $('vclose').addEventListener('click',function(){$('vsheet').hidden=true});
 
 $('vform').addEventListener('submit',function(e){
   e.preventDefault();
-  var n=$('vname').value.trim(),pr=Math.round(Number($('vprice').value)),d=$('vdesc').value.trim(),w=$('vnum').value.replace(/\D/g,''),err=$('vferr');
+  var n=$('vname').value.trim(),pr=Math.round(Number($('vprice').value)),st=Math.round(Number($('vstock').value)),d=$('vdesc').value.trim(),w=$('vnum').value.replace(/\D/g,''),err=$('vferr');
   err.className='err';
   if(n.length<2||n.length>80){err.textContent='Écrivez le nom du produit.';return}
   if(!(pr>=1&&pr<=10000000)){err.textContent='Écrivez un prix valide.';return}
+  if(!(st>=1&&st<=10000)){err.textContent='Écrivez un stock entre 1 et 10000.';return}
   if(w.length<8||w.length>15){err.textContent='Écrivez votre numéro WhatsApp avec l’indicatif du pays.';return}
   $('vsend').disabled=true;$('vsend').textContent='Envoi en cours…';
   fetch(API+'products',{method:'POST',headers:Object.assign({Prefer:'return=minimal'},H),
-    body:JSON.stringify({name:n,price:pr,description:d||null,seller_whatsapp:w,approved:false})})
+    body:JSON.stringify({name:n,price:pr,stock:st,description:d||null,seller_whatsapp:w,approved:false})})
   .then(function(r){
     if(!r.ok)throw new Error('http');
-    var text='Nouveau produit à valider (IBA ONE AI)\nProduit : '+n+'\nPrix : '+money(pr)+'\nDescription : '+(d||'-')+'\nWhatsApp vendeur : +'+w;
+    var text='Nouveau produit à valider (IBA ONE AI)\nProduit : '+n+'\nPrix : '+money(pr)+'\nStock : '+st+'\nDescription : '+(d||'-')+'\nWhatsApp vendeur : +'+w;
     $('vwa').href='https://wa.me/'+SELLER+'?text='+encodeURIComponent(text);
     $('vwa').hidden=false;
     err.className='done';err.textContent='Produit envoyé. Touchez le bouton vert pour prévenir l’administrateur.';
@@ -229,7 +238,7 @@ function loadAdmin(){
   $('plist').innerHTML='';
   Promise.all([
     fetch(API+'customer_orders?select=*',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('o');return r.json()}),
-    fetch(API+'products?select=id,name,price,approved,seller_whatsapp',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('p');return r.json()})
+    fetch(API+'products?select=id,name,price,approved,seller_whatsapp,stock',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('p');return r.json()})
   ]).then(function(res){
     var orders=res[0],prods=res[1],byId={};
     prods.forEach(function(p){byId[p.id]=p});
@@ -240,7 +249,7 @@ function loadAdmin(){
       return '<li class="card"><div><b>'+esc(p.name)+' × '+esc(o.quantity)+'</b><div class="sub">'+esc(o.customer_name)+' · '+esc(o.customer_phone)+'<br>'+money(p.price*o.quantity)+' · '+esc(o.status||'')+'</div></div>'+(done?'':'<button class="btn small" data-o="'+esc(o.id)+'">Traitée</button>')+'</li>';
     }).join(''):'<li><p>Aucune commande.</p></li>';
     $('plist').innerHTML=prods.length?prods.map(function(p){
-      return '<li class="card"><div><b>'+esc(p.name)+'</b><div class="sub">'+money(p.price)+' · '+(p.approved?'Visible':'Caché')+'<br>WhatsApp : '+esc(p.seller_whatsapp||'-')+'</div></div><button class="btn small" data-p="'+esc(p.id)+'" data-v="'+(p.approved?'true':'false')+'">'+(p.approved?'Cacher':'Montrer')+'</button></li>';
+      return '<li class="card"><div><b>'+esc(p.name)+'</b><div class="sub">'+money(p.price)+' · '+(p.approved?'Visible':'Caché')+'<br>Stock : '+esc(p.stock)+'<br>WhatsApp : '+esc(p.seller_whatsapp||'-')+'</div></div><div class="col"><button class="btn small" data-p="'+esc(p.id)+'" data-v="'+(p.approved?'true':'false')+'">'+(p.approved?'Cacher':'Montrer')+'</button><button class="btn small" data-s="'+esc(p.id)+'" data-n="'+(Number(p.stock)+10)+'">+10 stock</button><button class="btn small ghost" data-s="'+esc(p.id)+'" data-n="0">Stock à 0</button></div></li>';
     }).join(''):'<li><p>Aucun produit.</p></li>';
   }).catch(function(){
     $('olist').innerHTML='';
@@ -249,9 +258,10 @@ function loadAdmin(){
 }
 
 $('psheet').addEventListener('click',function(e){
-  var o=e.target.closest('[data-o]'),p=e.target.closest('[data-p]'),url,body;
+  var o=e.target.closest('[data-o]'),p=e.target.closest('[data-p]'),s=e.target.closest('[data-s]'),url,body;
   if(o){url='customer_orders?id=eq.'+encodeURIComponent(o.dataset.o);body={status:'traitée'}}
   else if(p){url='products?id=eq.'+encodeURIComponent(p.dataset.p);body={approved:p.dataset.v!=='true'}}
+  else if(s){url='products?id=eq.'+encodeURIComponent(s.dataset.s);body={stock:Number(s.dataset.n)}}
   else return;
   fetch(API+url,{method:'PATCH',headers:Object.assign({Prefer:'return=minimal'},AH()),body:JSON.stringify(body)})
   .then(function(r){if(!r.ok)throw new Error('x');loadAdmin();load()})
@@ -263,4 +273,4 @@ $('alogout').addEventListener('click',function(){
 load();
 </script>
 </body>
-  </html>
+                     </html>
