@@ -30,9 +30,9 @@ a.btn{display:block;text-align:center;text-decoration:none;background:#25d366;co
 a.btn[hidden]{display:none}
 .btn:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .col{display:grid;justify-items:end}
-#sheet{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:flex-end;justify-content:center;padding:16px;z-index:5}
-#sheet[hidden]{display:none}
-#sheet form{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:flex-end;justify-content:center;padding:16px;z-index:5;overflow-y:auto}
+.sheet[hidden]{display:none}
+.sheet form{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
 label{display:grid;gap:4px;font-size:.9rem;color:var(--muted)}
 input{width:100%;background:#000;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font:400 16px Outfit,system-ui,sans-serif}
 h2{margin:0;font-size:1.25rem}
@@ -46,10 +46,11 @@ h2{margin:0;font-size:1.25rem}
   <img class="logo" src="icon-192.png" alt="Logo IBA ONE AI" width="72" height="72">
   <h1>Nos produits</h1>
   <p id="msg">Chargement des produits…</p>
+  <button class="btn ghost" id="sell" type="button">Devenir vendeur</button>
   <ul id="list"></ul>
 </div>
 
-<div id="sheet" hidden>
+<div class="sheet" id="sheet" hidden>
   <form id="form">
     <h2 id="ptitle"></h2>
     <p id="ptotal" style="margin:0"></p>
@@ -60,6 +61,21 @@ h2{margin:0;font-size:1.25rem}
     <button class="btn" id="send" type="submit">Envoyer la commande</button>
     <a class="btn" id="wa" href="#" target="_blank" rel="noopener" hidden>Envoyer sur WhatsApp</a>
     <button class="btn ghost" id="close" type="button">Fermer</button>
+  </form>
+</div>
+
+<div class="sheet" id="vsheet" hidden>
+  <form id="vform">
+    <h2>Devenir vendeur</h2>
+    <p style="margin:0">Votre produit sera visible après validation.</p>
+    <label>Nom du produit<input id="vname" maxlength="80" required></label>
+    <label>Prix (FCFA)<input id="vprice" type="number" inputmode="numeric" min="1" step="1" required></label>
+    <label>Description (facultatif)<input id="vdesc" maxlength="200"></label>
+    <label>Votre numéro WhatsApp avec indicatif (ex : 225XXXXXXXXXX)<input id="vnum" type="tel" inputmode="tel" maxlength="20" required></label>
+    <p id="vferr" class="err" role="alert"></p>
+    <button class="btn" id="vsend" type="submit">Envoyer pour validation</button>
+    <a class="btn" id="vwa" href="#" target="_blank" rel="noopener" hidden>Prévenir l’administrateur sur WhatsApp</a>
+    <button class="btn ghost" id="vclose" type="button">Fermer</button>
   </form>
 </div>
 
@@ -74,11 +90,11 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
 
 function load(){
-  fetch(API+'products?select=id,name,price,description,seller_whatsapp&order=created_at.desc',{headers:H})
+  fetch(API+'products?select=id,name,price,description,seller_whatsapp&approved=eq.true&order=created_at.desc',{headers:H})
     .then(function(r){if(!r.ok)throw new Error('http');return r.json()})
     .then(function(rows){
       products=rows;
-      if(!rows.length){$('msg').textContent='Aucun produit pour le moment. Revenez bientôt.';return}
+      if(!rows.length){$('msg').textContent='Aucun produit pour le moment. Revenez bientôt.';$('list').innerHTML='';return}
       $('msg').textContent='Choisissez un produit et envoyez votre commande.';
       $('list').innerHTML=rows.map(function(p,i){
         return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="muted" style="color:var(--muted);font-size:.9rem">'+esc(p.description)+'</div>':'')+'</div><div class="col"><span class="price">'+money(p.price)+'</span><button class="btn small" data-i="'+i+'">Commander</button></div></li>';
@@ -121,6 +137,37 @@ $('form').addEventListener('submit',function(e){
   .catch(function(){
     err.textContent='La commande n’a pas pu être envoyée. Réessayez dans un instant.';
     $('send').disabled=false;$('send').textContent='Envoyer la commande';
+  });
+});
+
+$('sell').addEventListener('click',function(){
+  $('vferr').textContent='';$('vferr').className='err';
+  $('vsend').disabled=false;$('vsend').textContent='Envoyer pour validation';
+  $('vwa').hidden=true;$('vsheet').hidden=false;
+});
+$('vclose').addEventListener('click',function(){$('vsheet').hidden=true});
+
+$('vform').addEventListener('submit',function(e){
+  e.preventDefault();
+  var n=$('vname').value.trim(),pr=Math.round(Number($('vprice').value)),d=$('vdesc').value.trim(),w=$('vnum').value.replace(/\D/g,''),err=$('vferr');
+  err.className='err';
+  if(n.length<2||n.length>80){err.textContent='Écrivez le nom du produit.';return}
+  if(!(pr>=1&&pr<=10000000)){err.textContent='Écrivez un prix valide.';return}
+  if(w.length<8||w.length>15){err.textContent='Écrivez votre numéro WhatsApp avec l’indicatif du pays.';return}
+  $('vsend').disabled=true;$('vsend').textContent='Envoi en cours…';
+  fetch(API+'products',{method:'POST',headers:Object.assign({Prefer:'return=minimal'},H),
+    body:JSON.stringify({name:n,price:pr,description:d||null,seller_whatsapp:w,approved:false})})
+  .then(function(r){
+    if(!r.ok)throw new Error('http');
+    var text='Nouveau produit à valider (IBA ONE AI)\nProduit : '+n+'\nPrix : '+money(pr)+'\nDescription : '+(d||'-')+'\nWhatsApp vendeur : +'+w;
+    $('vwa').href='https://wa.me/'+SELLER+'?text='+encodeURIComponent(text);
+    $('vwa').hidden=false;
+    err.className='done';err.textContent='Produit envoyé. Touchez le bouton vert pour prévenir l’administrateur.';
+    $('vsend').textContent='Produit envoyé';
+  })
+  .catch(function(){
+    err.textContent='Le produit n’a pas pu être envoyé. Réessayez dans un instant.';
+    $('vsend').disabled=false;$('vsend').textContent='Envoyer pour validation';
   });
 });
 load();
