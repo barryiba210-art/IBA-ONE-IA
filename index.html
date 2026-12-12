@@ -36,6 +36,7 @@ a.btn[hidden]{display:none}
 .sheet form,.panel{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
 .panel{max-width:640px;display:block}
 .panel h3{margin:18px 0 0;font-size:1.1rem}
+.panel .setf{display:grid;gap:10px;margin-top:8px}
 label{display:grid;gap:4px;font-size:.9rem;color:var(--muted)}
 input{width:100%;background:#000;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font:400 16px Outfit,system-ui,sans-serif}
 h2{margin:0;font-size:1.25rem}
@@ -54,8 +55,8 @@ h2{margin:0;font-size:1.25rem}
 </head>
 <body>
 <div class="wrap">
-  <div class="brand">IBA ONE AI</div>
-  <img class="logo" src="icon-192.png" alt="Logo IBA ONE AI" width="72" height="72">
+  <div class="brand" id="brand">IBA ONE AI</div>
+  <img class="logo" src="icon-192.png" alt="Logo de la boutique" width="72" height="72">
   <h1>Nos produits</h1>
   <p id="msg">Chargement des produits…</p>
   <button class="btn ghost" id="sell" type="button">Devenir vendeur</button>
@@ -116,6 +117,13 @@ h2{margin:0;font-size:1.25rem}
     <ul id="clist"></ul>
     <h3>Produits</h3>
     <ul id="plist"></ul>
+    <h3>Paramètres</h3>
+    <div class="setf">
+      <label>Nom de la boutique<input id="sname" maxlength="40"></label>
+      <label>Votre numéro WhatsApp avec indicatif (ex : 225XXXXXXXXXX)<input id="snum" type="tel" inputmode="tel" maxlength="20"></label>
+      <p id="smsg" class="err" role="status"></p>
+      <button class="btn" id="ssave" type="button">Enregistrer les paramètres</button>
+    </div>
     <button class="btn ghost" id="alogout" type="button" style="margin-top:12px">Se déconnecter</button>
   </div>
 </div>
@@ -125,12 +133,27 @@ var BASE='https://fmkcfjbxocapmfsahnfr.supabase.co/';
 var API=BASE+'rest/v1/';
 var KEY='sb_publishable_3zO_ge0ExElliJkqrhYggQ_r_jb5cWt';
 var SELLER='2250505654179';
+var SHOP='IBA ONE AI';
 var H={apikey:KEY,'Content-Type':'application/json'};
 var cur=null,products=[],token=null;
 function $(id){return document.getElementById(id)}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
 function AH(){return {apikey:KEY,'Content-Type':'application/json',Authorization:'Bearer '+token}}
+
+function loadSettings(){
+  return fetch(API+'settings?select=shop_name,admin_whatsapp&id=eq.1',{headers:H})
+    .then(function(r){if(!r.ok)throw new Error('s');return r.json()})
+    .then(function(rows){
+      if(rows&&rows[0]){
+        SHOP=rows[0].shop_name||SHOP;
+        SELLER=String(rows[0].admin_whatsapp||SELLER).replace(/\D/g,'')||SELLER;
+      }
+      $('brand').textContent=SHOP;
+      document.title=SHOP+' – Boutique';
+    })
+    .catch(function(){});
+}
 
 function load(){
   fetch(API+'products?select=id,name,price,description,seller_whatsapp,stock&approved=eq.true&order=created_at.desc',{headers:H})
@@ -174,7 +197,7 @@ $('form').addEventListener('submit',function(e){
     body:JSON.stringify({product_id:cur.id,customer_name:name,customer_phone:phone,quantity:qty,status:'en attente'})})
   .then(function(r){
     if(!r.ok)return r.text().then(function(t){throw new Error(t.indexOf('Stock insuffisant')>-1?'stock':'http')});
-    var text='Nouvelle commande IBA ONE AI\nProduit : '+cur.name+'\nQuantité : '+qty+'\nTotal : '+money(cur.price*qty)+'\nNom : '+name+'\nTéléphone : '+phone;
+    var text='Nouvelle commande '+SHOP+'\nProduit : '+cur.name+'\nQuantité : '+qty+'\nTotal : '+money(cur.price*qty)+'\nNom : '+name+'\nTéléphone : '+phone;
     var num=String(cur.seller_whatsapp||SELLER).replace(/\D/g,'');
     $('wa').href='https://wa.me/'+num+'?text='+encodeURIComponent(text);
     $('wa').hidden=false;
@@ -209,7 +232,7 @@ $('vform').addEventListener('submit',function(e){
     body:JSON.stringify({name:n,price:pr,stock:st,description:d||null,seller_whatsapp:w,approved:false})})
   .then(function(r){
     if(!r.ok)throw new Error('http');
-    var text='Nouveau produit à valider (IBA ONE AI)\nProduit : '+n+'\nPrix : '+money(pr)+'\nStock : '+st+'\nDescription : '+(d||'-')+'\nWhatsApp vendeur : +'+w;
+    var text='Nouveau produit à valider ('+SHOP+')\nProduit : '+n+'\nPrix : '+money(pr)+'\nStock : '+st+'\nDescription : '+(d||'-')+'\nWhatsApp vendeur : +'+w;
     $('vwa').href='https://wa.me/'+SELLER+'?text='+encodeURIComponent(text);
     $('vwa').hidden=false;
     err.className='done';err.textContent='Produit envoyé. Touchez le bouton vert pour prévenir l’administrateur.';
@@ -244,7 +267,8 @@ $('aform').addEventListener('submit',function(e){
 });
 
 function loadAdmin(){
-  $('amsg').textContent='';
+  $('amsg').textContent='';$('smsg').textContent='';
+  $('sname').value=SHOP;$('snum').value=SELLER;
   $('olist').innerHTML='<li><p>Chargement…</p></li>';
   $('plist').innerHTML='';$('clist').innerHTML='';$('stats').innerHTML='';
   Promise.all([
@@ -308,10 +332,15 @@ $('psheet').addEventListener('click',function(e){
   .then(function(r){if(!r.ok)throw new Error('x');loadAdmin();load()})
   .catch(function(){$('amsg').textContent='La modification a échoué. Réessayez.'});
 });
-$('alogout').addEventListener('click',function(){
-  token=null;$('psheet').hidden=true;$('olist').innerHTML='';$('plist').innerHTML='';$('clist').innerHTML='';$('stats').innerHTML='';
-});
-load();
-</script>
-</body>
-  </html>
+
+$('ssave').addEventListener('click',function(){
+  var n=$('sname').value.trim(),w=$('snum').value.replace(/\D/g,''),m=$('smsg');
+  m.className='err';
+  if(n.length<2||n.length>40){m.textContent='Écrivez un nom de boutique (2 à 40 lettres).';return}
+  if(w.length<8||w.length>15){m.textContent='Écrivez votre numéro WhatsApp avec l’indicatif du pays.';return}
+  $('ssave').disabled=true;
+  fetch(API+'settings?id=eq.1',{method:'PATCH',headers:Object.assign({Prefer:'return=minimal'},AH()),
+    body:JSON.stringify({shop_name:n,admin_whatsapp:w})})
+  .then(function(r){
+    if(!r.ok)throw new Error('x');
+    SHOP=n;SELLER=w;$('brand').t
