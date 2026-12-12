@@ -43,6 +43,13 @@ h2{margin:0;font-size:1.25rem}
 .done{color:var(--ok)}
 .sub{color:var(--muted);font-size:.9rem}
 .low{color:#ffb84d;font-size:.9rem}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+.stat{background:#000;border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat b{display:block;font-size:1.15rem}
+.stat span{color:var(--muted);font-size:.85rem}
+.row{display:flex;gap:8px;align-items:center;margin-top:8px}
+.row input{width:110px;padding:8px}
+.row .btn.small{margin-top:0}
 </style>
 </head>
 <body>
@@ -101,8 +108,12 @@ h2{margin:0;font-size:1.25rem}
   <div class="panel">
     <h2>Administration</h2>
     <p id="amsg" class="err" role="alert"></p>
+    <h3>Tableau de bord</h3>
+    <div class="stats" id="stats"></div>
     <h3>Commandes</h3>
     <ul id="olist"></ul>
+    <h3>Clients</h3>
+    <ul id="clist"></ul>
     <h3>Produits</h3>
     <ul id="plist"></ul>
     <button class="btn ghost" id="alogout" type="button" style="margin-top:12px">Se déconnecter</button>
@@ -235,21 +246,46 @@ $('aform').addEventListener('submit',function(e){
 function loadAdmin(){
   $('amsg').textContent='';
   $('olist').innerHTML='<li><p>Chargement…</p></li>';
-  $('plist').innerHTML='';
+  $('plist').innerHTML='';$('clist').innerHTML='';$('stats').innerHTML='';
   Promise.all([
     fetch(API+'customer_orders?select=*',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('o');return r.json()}),
-    fetch(API+'products?select=id,name,price,approved,seller_whatsapp,stock',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('p');return r.json()})
+    fetch(API+'products?select=id,name,price,approved,seller_whatsapp,stock,cost_price',{headers:AH()}).then(function(r){if(!r.ok)throw new Error('p');return r.json()})
   ]).then(function(res){
     var orders=res[0],prods=res[1],byId={};
     prods.forEach(function(p){byId[p.id]=p});
     orders.sort(function(a,b){return String(b.created_at||'').localeCompare(String(a.created_at||''))});
+
+    var pending=0,revenue=0,profit=0,clients={};
+    orders.forEach(function(o){
+      var p=byId[o.product_id]||{price:0,cost_price:0};
+      var amount=p.price*o.quantity;
+      if(o.status==='traitée'){revenue+=amount;profit+=(p.price-(p.cost_price||0))*o.quantity}
+      else pending++;
+      var key=String(o.customer_phone||'').replace(/\D/g,'')||String(o.customer_name||'');
+      if(!clients[key])clients[key]={name:o.customer_name,phone:o.customer_phone,count:0,spent:0};
+      clients[key].count++;clients[key].spent+=amount;
+    });
+    var clist=Object.keys(clients).map(function(k){return clients[k]}).sort(function(a,b){return b.spent-a.spent});
+
+    $('stats').innerHTML=
+      '<div class="stat"><b>'+orders.length+'</b><span>Commandes</span></div>'+
+      '<div class="stat"><b>'+pending+'</b><span>En attente</span></div>'+
+      '<div class="stat"><b>'+money(revenue)+'</b><span>Chiffre d’affaires (traitées)</span></div>'+
+      '<div class="stat"><b>'+money(profit)+'</b><span>Bénéfice (traitées)</span></div>'+
+      '<div class="stat"><b>'+clist.length+'</b><span>Clients</span></div>';
+
     $('olist').innerHTML=orders.length?orders.map(function(o){
       var p=byId[o.product_id]||{name:'Produit supprimé',price:0};
       var done=o.status==='traitée';
       return '<li class="card"><div><b>'+esc(p.name)+' × '+esc(o.quantity)+'</b><div class="sub">'+esc(o.customer_name)+' · '+esc(o.customer_phone)+'<br>'+money(p.price*o.quantity)+' · '+esc(o.status||'')+'</div></div>'+(done?'':'<button class="btn small" data-o="'+esc(o.id)+'">Traitée</button>')+'</li>';
     }).join(''):'<li><p>Aucune commande.</p></li>';
+
+    $('clist').innerHTML=clist.length?clist.map(function(c){
+      return '<li class="card"><div><b>'+esc(c.name)+'</b><div class="sub">'+esc(c.phone)+'<br>'+c.count+' commande'+(c.count>1?'s':'')+' · '+money(c.spent)+'</div></div></li>';
+    }).join(''):'<li><p>Aucun client.</p></li>';
+
     $('plist').innerHTML=prods.length?prods.map(function(p){
-      return '<li class="card"><div><b>'+esc(p.name)+'</b><div class="sub">'+money(p.price)+' · '+(p.approved?'Visible':'Caché')+'<br>Stock : '+esc(p.stock)+'<br>WhatsApp : '+esc(p.seller_whatsapp||'-')+'</div></div><div class="col"><button class="btn small" data-p="'+esc(p.id)+'" data-v="'+(p.approved?'true':'false')+'">'+(p.approved?'Cacher':'Montrer')+'</button><button class="btn small" data-s="'+esc(p.id)+'" data-n="'+(Number(p.stock)+10)+'">+10 stock</button><button class="btn small ghost" data-s="'+esc(p.id)+'" data-n="0">Stock à 0</button></div></li>';
+      return '<li class="card"><div><b>'+esc(p.name)+'</b><div class="sub">'+money(p.price)+' · '+(p.approved?'Visible':'Caché')+'<br>Stock : '+esc(p.stock)+'<br>WhatsApp : '+esc(p.seller_whatsapp||'-')+'</div><div class="row"><input type="number" inputmode="numeric" min="0" value="'+esc(p.cost_price||0)+'" aria-label="Prix d’achat"><button class="btn small ghost" data-c="'+esc(p.id)+'">Prix d’achat</button></div></div><div class="col"><button class="btn small" data-p="'+esc(p.id)+'" data-v="'+(p.approved?'true':'false')+'">'+(p.approved?'Cacher':'Montrer')+'</button><button class="btn small" data-s="'+esc(p.id)+'" data-n="'+(Number(p.stock)+10)+'">+10 stock</button><button class="btn small ghost" data-s="'+esc(p.id)+'" data-n="0">Stock à 0</button></div></li>';
     }).join(''):'<li><p>Aucun produit.</p></li>';
   }).catch(function(){
     $('olist').innerHTML='';
@@ -258,19 +294,24 @@ function loadAdmin(){
 }
 
 $('psheet').addEventListener('click',function(e){
-  var o=e.target.closest('[data-o]'),p=e.target.closest('[data-p]'),s=e.target.closest('[data-s]'),url,body;
+  var o=e.target.closest('[data-o]'),p=e.target.closest('[data-p]'),s=e.target.closest('[data-s]'),c=e.target.closest('[data-c]'),url,body;
   if(o){url='customer_orders?id=eq.'+encodeURIComponent(o.dataset.o);body={status:'traitée'}}
   else if(p){url='products?id=eq.'+encodeURIComponent(p.dataset.p);body={approved:p.dataset.v!=='true'}}
   else if(s){url='products?id=eq.'+encodeURIComponent(s.dataset.s);body={stock:Number(s.dataset.n)}}
+  else if(c){
+    var v=Math.round(Number(c.parentNode.querySelector('input').value));
+    if(!(v>=0&&v<=10000000)){$('amsg').textContent='Prix d’achat invalide.';return}
+    url='products?id=eq.'+encodeURIComponent(c.dataset.c);body={cost_price:v};
+  }
   else return;
   fetch(API+url,{method:'PATCH',headers:Object.assign({Prefer:'return=minimal'},AH()),body:JSON.stringify(body)})
   .then(function(r){if(!r.ok)throw new Error('x');loadAdmin();load()})
   .catch(function(){$('amsg').textContent='La modification a échoué. Réessayez.'});
 });
 $('alogout').addEventListener('click',function(){
-  token=null;$('psheet').hidden=true;$('olist').innerHTML='';$('plist').innerHTML='';
+  token=null;$('psheet').hidden=true;$('olist').innerHTML='';$('plist').innerHTML='';$('clist').innerHTML='';$('stats').innerHTML='';
 });
 load();
 </script>
 </body>
-                     </html>
+  </html>
