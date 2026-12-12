@@ -74,7 +74,7 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){retur
 function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
 
 function load(){
-  fetch(API+'products?select=id,name,price,description&order=created_at.desc',{headers:H})
+  fetch(API+'products?select=id,name,price,description,seller_whatsapp&order=created_at.desc',{headers:H})
     .then(function(r){if(!r.ok)throw new Error('http');return r.json()})
     .then(function(rows){
       products=rows;
@@ -112,7 +112,8 @@ $('form').addEventListener('submit',function(e){
   .then(function(r){
     if(!r.ok)throw new Error('http');
     var text='Nouvelle commande IBA ONE AI\nProduit : '+cur.name+'\nQuantité : '+qty+'\nTotal : '+money(cur.price*qty)+'\nNom : '+name+'\nTéléphone : '+phone;
-    $('wa').href='https://wa.me/'+SELLER+'?text='+encodeURIComponent(text);
+    var num=String(cur.seller_whatsapp||SELLER).replace(/\D/g,'');
+    $('wa').href='https://wa.me/'+num+'?text='+encodeURIComponent(text);
     $('wa').hidden=false;
     err.className='done';err.textContent='Commande enregistrée. Touchez le bouton vert pour l’envoyer au vendeur sur WhatsApp.';
     $('send').textContent='Commande envoyée';
