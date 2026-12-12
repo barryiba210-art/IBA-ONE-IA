@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IBA ONE AI – Boutique</title>
+<meta name="theme-color" content="#000000">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#000;--card:#110e1d;--line:#2a2442;--text:#f4f1ff;--muted:#aaa5c4;--violet:#7c3aed;--blue:#2f6bff;--ok:#3ddc97;--bad:#ff6b81;color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:400 1rem/1.5 Outfit,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:640px;margin:0 auto;padding:16px 16px 48px}
+.brand{font-weight:700;font-size:1.15rem;padding:8px 0 20px}
+.logo{display:block;width:72px;height:72px;border-radius:18px;margin-bottom:16px}
+h1{font-size:clamp(1.8rem,8vw,2.5rem);line-height:1.1;margin:0 0 8px}
+p{margin:0 0 12px;color:var(--muted)}
+ul{list-style:none;margin:16px 0 0;padding:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.card b{font-size:1.1rem}
+.price{font-weight:700;font-size:1.05rem;white-space:nowrap}
+.btn{border:0;border-radius:12px;padding:12px 18px;background:var(--violet);color:#fff;font:600 1rem Outfit,system-ui,sans-serif;cursor:pointer;width:100%}
+.btn.small{width:auto;padding:10px 16px;margin-top:8px}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+.btn:disabled{opacity:.6}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.col{display:grid;justify-items:end}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.82);display:flex;align-items:flex-end;justify-content:center;padding:16px;z-index:5}
+#sheet[hidden]{display:none}
+#sheet form{width:100%;max-width:480px;background:var(--card);border:1px solid var(--blue);border-radius:16px;padding:16px;display:grid;gap:10px}
+label{display:grid;gap:4px;font-size:.9rem;color:var(--muted)}
+input{width:100%;background:#000;color:var(--text);border:1px solid var(--line);border-radius:10px;padding:12px;font:400 16px Outfit,system-ui,sans-serif}
+h2{margin:0;font-size:1.25rem}
+.err{color:var(--bad);margin:0}
+.done{color:var(--ok)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">IBA ONE AI</div>
+  <img class="logo" src="icon-192.png" alt="Logo IBA ONE AI" width="72" height="72">
+  <h1>Nos produits</h1>
+  <p id="msg">Chargement des produits…</p>
+  <ul id="list"></ul>
+</div>
+
+<div id="sheet" hidden>
+  <form id="form">
+    <h2 id="ptitle"></h2>
+    <p id="ptotal" style="margin:0"></p>
+    <label>Votre nom<input id="cname" maxlength="80" autocomplete="name" required></label>
+    <label>Votre numéro de téléphone<input id="cphone" type="tel" inputmode="tel" maxlength="30" autocomplete="tel" required></label>
+    <label>Quantité<input id="cqty" type="number" min="1" max="100" value="1" required></label>
+    <p id="ferr" class="err" role="alert"></p>
+    <button class="btn" id="send" type="submit">Envoyer la commande</button>
+    <button class="btn ghost" id="close" type="button">Fermer</button>
+  </form>
+</div>
+
+<script>
+var API='https://fmkcfjbxocapmfsahnfr.supabase.co/rest/v1/';
+var KEY='sb_publishable_3zO_ge0ExElliJkqrhYggQ_r_jb5cWt';
+var H={apikey:KEY,'Content-Type':'application/json'};
+var cur=null,products=[];
+function $(id){return document.getElementById(id)}
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function money(n){return new Intl.NumberFormat('fr-FR').format(n)+' FCFA'}
+
+function load(){
+  fetch(API+'products?select=id,name,price,description&order=created_at.desc',{headers:H})
+    .then(function(r){if(!r.ok)throw new Error('http');return r.json()})
+    .then(function(rows){
+      products=rows;
+      if(!rows.length){$('msg').textContent='Aucun produit pour le moment. Revenez bientôt.';return}
+      $('msg').textContent='Choisissez un produit et envoyez votre commande.';
+      $('list').innerHTML=rows.map(function(p,i){
+        return '<li class="card"><div><b>'+esc(p.name)+'</b>'+(p.description?'<div class="muted" style="color:var(--muted);font-size:.9rem">'+esc(p.description)+'</div>':'')+'</div><div class="col"><span class="price">'+money(p.price)+'</span><button class="btn small" data-i="'+i+'">Commander</button></div></li>';
+      }).join('');
+    })
+    .catch(function(){$('msg').textContent='Impossible de charger les produits. Vérifiez votre connexion et réessayez.'});
+}
+
+function total(){var q=Number($('cqty').value)||0;$('ptotal').textContent=cur?'Total : '+money(cur.price*q):''}
+$('list').addEventListener('click',function(e){
+  var b=e.target.closest('[data-i]');if(!b)return;
+  cur=products[Number(b.dataset.i)];
+  $('ptitle').textContent=cur.name;$('ferr').textContent='';$('ferr').className='err';
+  $('cqty').value=1;$('send').disabled=false;$('send').textContent='Envoyer la commande';
+  total();$('sheet').hidden=false;
+});
+$('cqty').addEventListener('input',total);
+$('close').addEventListener('click',function(){$('sheet').hidden=true});
+
+$('form').addEventListener('submit',function(e){
+  e.preventDefault();
+  var name=$('cname').value.trim(),phone=$('cphone').value.trim(),qty=Number($('cqty').value),err=$('ferr');
+  err.className='err';
+  if(!name||name.length>80){err.textContent='Écrivez votre nom.';return}
+  if(phone.length<6||phone.length>30){err.textContent='Écrivez un numéro de téléphone valide.';return}
+  if(!(qty>=1&&qty<=100)){err.textContent='La quantité doit être entre 1 et 100.';return}
+  $('send').disabled=true;$('send').textContent='Envoi en cours…';
+  fetch(API+'customer_orders',{method:'POST',headers:Object.assign({Prefer:'return=minimal'},H),
+    body:JSON.stringify({product_id:cur.id,customer_name:name,customer_phone:phone,quantity:qty,status:'en attente'})})
+  .then(function(r){
+    if(!r.ok)throw new Error('http');
+    err.className='done';err.textContent='Commande envoyée. Le vendeur va vous contacter au '+phone+'.';
+    $('send').textContent='Commande envoyée';
+  })
+  .catch(function(){
+    err.textContent='La commande n’a pas pu être envoyée. Réessayez dans un instant.';
+    $('send').disabled=false;$('send').textContent='Envoyer la commande';
+  });
+});
+load();
+</script>
+</body>
+</html>
